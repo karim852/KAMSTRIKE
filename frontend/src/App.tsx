@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Bug, Building2, ExternalLink, Globe2, LayoutDashboard, Plus, Radar, Video } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,7 @@ export default function App() {
 
   return (
     <Ctx.Provider value={ctx}>
+      <MotionConfig reducedMotion="user">
       <TooltipProvider>
         <div className="flex min-h-screen">
           {/* ---------------------------------------------------------- sidebar */}
@@ -106,6 +108,7 @@ export default function App() {
         </div>
         <NewScan open={newOpen} onOpenChange={setNewOpen} />
       </TooltipProvider>
+      </MotionConfig>
     </Ctx.Provider>
   );
 }

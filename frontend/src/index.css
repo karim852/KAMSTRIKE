@@ -122,3 +122,17 @@
 }
 
 @keyframes shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+/* world map */
+.map-land { animation: map-land-in 1.2s ease-out both; }
+@keyframes map-land-in { from { opacity: 0; } to { opacity: 1; } }
+.map-sweep { animation: map-sweep 7s linear infinite; }
+@keyframes map-sweep { from { transform: translateX(0); } to { transform: translateX(1260px); } }
+.map-ping { transform-box: fill-box; transform-origin: center; animation: map-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@keyframes map-ping { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(4.2); opacity: 0; } }
+.map-spin { transform-box: fill-box; transform-origin: center; animation: map-spin 6s linear infinite; }
+@keyframes map-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .map-land { animation: none; }
+  .map-sweep, .map-ping, .map-spin { animation: none; display: none; }
+}
