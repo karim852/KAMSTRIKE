@@ -21,7 +21,11 @@ def dashboard(tmp_path_factory):
         "run": {"operator": "tester", "targets": ["10.0.0.1"], "target_count": 1},
         "started_at": 1, "finished_at": 2, "duration_sec": 1,
         "stats": {"findings_total": 1, "by_severity": {"critical": 1}},
-        "devices": [{"host": "10.0.0.1", "vendor": "Dahua", "findings": []}],
+        "devices": [{"host": "10.0.0.1", "vendor": "Dahua", "findings": []},
+                    {"host": "198.51.100.7", "vendor": "Hikvision", "open_ports": [80],
+                     "max_severity": "high", "findings": [{"title": "x"}],
+                     "intel": {"latitude": 48.85, "longitude": 2.35, "country": "France",
+                               "location": "Paris, France"}}],
     }))
     (scan_dir / "report.md").write_text("# report\n")
     server, token = serve(host="127.0.0.1", port=0, results_dir=results, token="tok-for-tests")
@@ -216,3 +220,87 @@ def test_exploit_catalogue_marks_in_the_wild(dashboard):
     for entry in entries:
         assert entry["severity"] in ("info", "low", "medium", "high", "critical")
         assert entry["remediation"], entry["id"]
+
+
+def test_overview_sums_scans_on_disk(dashboard):
+    base, _ = dashboard
+    status, body = get(base, "/api/overview")
+    assert status == 200
+    data = json.loads(body)
+    # other tests in this module may have finished a scan of their own by now
+    assert data["scans"] >= 1
+    assert data["by_severity"]["critical"] >= 1
+    assert "20250101-000000-aaaaaa" in {h["id"] for h in data["history"]}
+    assert set(data["rates"]) == {"identification", "evidence"}
+
+
+def test_summarise_reports_rates_and_groups():
+    from kamstrike.web.server import summarise_reports
+
+    report = {
+        "duration_sec": 10,
+        "stats": {"hosts_scanned": 4, "hosts_responding": 2, "devices_identified": 1,
+                  "findings_total": 4, "findings_confirmed": 3,
+                  "by_severity": {"critical": 2, "high": 2}},
+        "devices": [{"host": "10.0.0.1", "vendor": "Hikvision", "open_ports": [80],
+                     "findings": [{"source": "template", "cve": ["CVE-2017-7921"]},
+                                  {"source": "default-credentials"},
+                                  {"source": "hikvision-auth-bypass", "cve": ["CVE-2017-7921"]},
+                                  {"source": "rtsp-no-auth"}]}],
+    }
+    data = summarise_reports([report, report])
+    assert data["scans"] == 2
+    assert data["rates"] == {"identification": 0.5, "evidence": 0.75}
+    assert data["speed"]["median_sec_per_host"] == 2.5
+    groups = {s["name"]: s["count"] for s in data["sources"]}
+    assert groups == {"Templates": 2, "Default credentials": 2, "Vendor checks": 2,
+                      "Media exposure": 2}
+    assert data["top_cves"][0] == {"name": "CVE-2017-7921", "count": 4}
+    assert data["vendors"][0] == {"name": "Hikvision", "count": 2}
+
+
+def test_empty_overview_has_no_rates():
+    from kamstrike.web.server import summarise_reports
+
+    data = summarise_reports([])
+    assert data["scans"] == 0
+    assert data["rates"] == {"identification": None, "evidence": None}
+    assert data["speed"]["median_scan_sec"] is None
+
+
+def test_classic_page_and_bundle_paths(dashboard):
+    base, _ = dashboard
+    status, body = get(base, "/classic")
+    assert status == 200 and b"<script" in body
+    for path in ("/app/../server.py", "/app/%2e%2e/server.py", "/app/nope.js"):
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            get(base, path)
+        assert exc.value.code in (400, 404)
+
+
+def test_map_lists_only_geolocated_devices(dashboard):
+    base, _ = dashboard
+    _, body = get(base, "/api/map")
+    points = json.loads(body)
+    hosts = {p["host"] for p in points}
+    assert "198.51.100.7" in hosts and "10.0.0.1" not in hosts
+    point = next(p for p in points if p["host"] == "198.51.100.7")
+    assert point["lat"] == 48.85 and point["max_severity"] == "high" and point["findings"] == 1
+
+
+def test_built_dashboard_loads_nothing_off_host(dashboard):
+    """The React bundle is served from the package; its page, styles and fonts stay on-host."""
+    import re
+
+    base, _ = dashboard
+    _, body = get(base, "/")
+    page = body.decode()
+    assert 'id="root"' in page, "the prebuilt React dashboard should be served at /"
+    refs = re.findall(r'(?:src|href)="([^"]+)"', page)
+    assert refs and all(r.startswith("/") for r in refs), refs
+    for ref in refs:
+        status, asset = get(base, ref)
+        assert status == 200, ref
+        if ref.endswith(".css"):
+            urls = re.findall(r"url\(([^)]+)\)", asset.decode())
+            assert all(not u.strip("'\"").startswith(("http:", "https:", "//")) for u in urls)

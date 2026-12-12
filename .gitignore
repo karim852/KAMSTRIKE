@@ -13,3 +13,6 @@ results/
 *.log
 # scan output and caches
 kamstrike-out/
+# dashboard source build tooling (the built bundle in kamstrike/web/static/app is committed)
+frontend/node_modules/
+frontend/*.tsbuildinfo

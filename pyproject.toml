@@ -30,6 +30,8 @@ kamstrike = [
     "templates/library/*.yaml",
     "recon/*.js",
     "web/static/*",
+    "web/static/app/*",
+    "web/static/app/assets/*",
 ]
 
 [tool.pytest.ini_options]

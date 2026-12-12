@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Brand tokens. Values are copied from kamstrike/web/static/brand.css, which stays the
+ * single source of truth (docs/brand.md). shadcn/ui components read the semantic names
+ * below; KamStrike-specific ones (severity, accent) are exposed as Tailwind colours too.
+ */
+:root {
+  --bg: #000000;
+  --panel: #0d1116;
+  --panel-2: #141a21;
+  --panel-3: #1b222b;
+  --line: #222a34;
+  --line-soft: #1a202a;
+  --fg: #e8edf2;
+  --fg-dim: #b9c2cd;
+  --muted-fg: #7f8a98;
+  --faint: #5a6472;
+  --accent-brand: #0bf5ae;
+  --accent-dim: #0a9c72;
+  --accent-ink: #04120e;
+  --record: #ff2d55;
+  --critical: #ff3b5c;
+  --high: #ff8a3d;
+  --medium: #ffc53d;
+  --low: #3da5ff;
+  --info: #7a8694;
+
+  /* shadcn semantic tokens */
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card: var(--panel);
+  --card-foreground: var(--fg);
+  --popover: var(--panel-2);
+  --popover-foreground: var(--fg);
+  --primary: var(--accent-brand);
+  --primary-foreground: var(--accent-ink);
+  --secondary: var(--panel-2);
+  --secondary-foreground: var(--fg-dim);
+  --muted: var(--panel-2);
+  --muted-foreground: var(--muted-fg);
+  --accent: var(--panel-3);
+  --accent-foreground: var(--fg);
+  --destructive: var(--critical);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--accent-brand);
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-panel-3: var(--panel-3);
+  --color-fg-dim: var(--fg-dim);
+  --color-faint: var(--faint);
+  --color-brand: var(--accent-brand);
+  --color-brand-dim: var(--accent-dim);
+  --color-brand-ink: var(--accent-ink);
+  --color-record: var(--record);
+  --color-critical: var(--critical);
+  --color-high: var(--high);
+  --color-medium: var(--medium);
+  --color-low: var(--low);
+  --color-info: var(--info);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { @apply border-border; }
+  html { color-scheme: dark; }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection { background: color-mix(in oklab, var(--accent-brand) 35%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent-brand); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--panel-3); border-radius: 8px; border: 2px solid var(--bg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* soft grid behind the overview hero, drawn in CSS so it costs nothing */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--line) 70%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--line) 70%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 40%, transparent 100%);
+}
+
+@keyframes shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }

@@ -1,8 +1,11 @@
 """The KAMSTRIKE dashboard.
 
-A dependency-free HTTP server (stdlib only) that serves a single-page dashboard plus a
-small JSON API. No build step and no CDN, so it works on an isolated assessment network
-where a React toolchain and a CDN would not.
+A dependency-free HTTP server (stdlib only) that serves the dashboard plus a small JSON API.
+
+The dashboard is a React app, but it ships prebuilt inside the package (``static/app/``), so
+running it needs no Node, no build step and no CDN: it works on an isolated assessment
+network. The source lives in ``frontend/`` at the repository root; only people changing the
+UI need Node. The original single-file dashboard stays at ``/classic`` as a fallback.
 
 The endpoint can start scans, so it binds to 127.0.0.1 unless told otherwise and mutating
 endpoints require the token printed at startup. That token protects the machine running the
@@ -15,9 +18,11 @@ import asyncio
 import json
 import mimetypes
 import secrets
+import statistics
 import threading
 import time
 import traceback
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -35,6 +40,8 @@ from ..report.writers import write_all
 from ..templates import loader as template_loader
 
 STATIC_DIR = Path(__file__).with_name("static")
+#: the prebuilt React dashboard; see frontend/ for its source
+APP_DIR = STATIC_DIR / "app"
 #: assets the dashboard loads; everything is served from this host, never a CDN
 STATIC_FILES = {
     "/brand.css": "text/css; charset=utf-8",
@@ -114,6 +121,43 @@ class ScanRegistry:
     def outdir(self, scan_id: str) -> Path:
         return self.results_dir / scan_id
 
+    def map_points(self) -> list[dict[str, Any]]:
+        """Geolocated devices from scans on disk (needs the geolocation stage)."""
+        points: dict[str, dict[str, Any]] = {}
+        for path in sorted(self.results_dir.glob("*/report.json")):
+            report = _read_json(path)
+            if report is None:
+                continue
+            for device in report.get("devices") or []:
+                intel = device.get("intel") or {}
+                lat, lon = intel.get("latitude"), intel.get("longitude")
+                if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+                    continue
+                # newest scan of a host wins; reports are sorted oldest first
+                points[device.get("host", "")] = {
+                    "host": device.get("host", ""),
+                    "scan": path.parent.name,
+                    "lat": lat,
+                    "lon": lon,
+                    "location": intel.get("location", ""),
+                    "country": intel.get("country", ""),
+                    "org": intel.get("org", ""),
+                    "vendor": device.get("vendor", ""),
+                    "model": device.get("model", ""),
+                    "device_type": device.get("device_type", ""),
+                    "max_severity": device.get("max_severity", "info"),
+                    "findings": len(device.get("findings") or []),
+                }
+        return list(points.values())
+
+    def overview(self) -> dict[str, Any]:
+        """Results across every finished scan on disk, for the dashboard's overview page."""
+        return summarise_reports(
+            {**report, "_id": path.parent.name}
+            for path in sorted(self.results_dir.glob("*/report.json"))
+            if (report := _read_json(path)) is not None
+        )
+
     # ----------------------------------------------------------------- launch
     def start(self, payload: dict[str, Any]) -> dict[str, Any]:
         targets = payload.get("targets") or []
@@ -164,6 +208,116 @@ class ScanRegistry:
 
         threading.Thread(target=worker, daemon=True, name=f"kamstrike-{scan_id}").start()
         return {"id": scan_id, "hosts": len(hosts), "state": "running"}
+
+
+#: SUM_KEYS are the per-scan counters that add up meaningfully across scans
+SUM_KEYS = (
+    "hosts_scanned", "hosts_responding", "devices_identified", "findings_total",
+    "findings_confirmed", "credentials_found", "streams_found", "stream_leads",
+    "login_surfaces", "screenshots",
+)
+#: finding sources that are not a vendor check, grouped the way an operator thinks of them
+SOURCE_GROUPS = {
+    "template": "Templates",
+    "default-credentials": "Default credentials",
+    "unauth-snapshot": "Media exposure",
+    "rtsp-no-auth": "Media exposure",
+    "rtmp-exposed": "Media exposure",
+    "login-surface": "Exposed surfaces",
+    "onvif-anonymous": "Exposed surfaces",
+    "stack_banner_review": "Exposed surfaces",
+}
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ratio(part: float, whole: float) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def summarise_reports(reports: Any) -> dict[str, Any]:
+    """Fold scan reports into the totals, rates and breakdowns the overview page draws.
+
+    Everything is derived from what each report already records, so the numbers on the
+    overview are the same numbers an operator can check in any single report.
+    """
+    totals = dict.fromkeys(SUM_KEYS, 0)
+    severity = {s.value: 0 for s in Severity}
+    vendors: Counter[str] = Counter()
+    device_types: Counter[str] = Counter()
+    sources: Counter[str] = Counter()
+    cves: Counter[str] = Counter()
+    durations: list[float] = []
+    per_host: list[float] = []
+    history: list[dict[str, Any]] = []
+
+    for report in reports:
+        stats = report.get("stats") or {}
+        for key in SUM_KEYS:
+            value = stats.get(key)
+            if isinstance(value, (int, float)):
+                totals[key] += value
+        for sev, count in (stats.get("by_severity") or {}).items():
+            if sev in severity and isinstance(count, int):
+                severity[sev] += count
+
+        duration = report.get("duration_sec")
+        hosts = stats.get("hosts_scanned") or 0
+        if isinstance(duration, (int, float)) and duration > 0:
+            durations.append(float(duration))
+            if hosts:
+                per_host.append(float(duration) / hosts)
+
+        for device in report.get("devices") or []:
+            if not device.get("open_ports") and not device.get("findings"):
+                continue
+            vendors[device.get("vendor") or "Unidentified"] += 1
+            if device.get("device_type"):
+                device_types[device["device_type"]] += 1
+            for finding in device.get("findings") or []:
+                source = str(finding.get("source") or "")
+                sources[SOURCE_GROUPS.get(source, "Vendor checks")] += 1
+                for cve in finding.get("cve") or []:
+                    cves[cve] += 1
+
+        by_sev = stats.get("by_severity") or {}
+        history.append({
+            "id": report.get("_id", ""),
+            "label": (report.get("run") or {}).get("label") or "",
+            "started_at": report.get("started_at"),
+            "findings": stats.get("findings_total", 0),
+            "critical": by_sev.get("critical", 0),
+            "high": by_sev.get("high", 0),
+            "hosts": hosts,
+            "duration_sec": duration,
+        })
+
+    history.sort(key=lambda h: h.get("started_at") or 0)
+    return {
+        "scans": len(history),
+        "totals": totals,
+        "by_severity": severity,
+        "rates": {
+            "identification": _ratio(totals["devices_identified"], totals["hosts_responding"]),
+            "evidence": _ratio(totals["findings_confirmed"], totals["findings_total"]),
+        },
+        "speed": {
+            "median_scan_sec": round(statistics.median(durations), 2) if durations else None,
+            "median_sec_per_host": round(statistics.median(per_host), 3) if per_host else None,
+            "fastest_scan_sec": round(min(durations), 2) if durations else None,
+        },
+        "vendors": [{"name": k, "count": v} for k, v in vendors.most_common(10)],
+        "device_types": [{"name": k, "count": v} for k, v in device_types.most_common()],
+        "sources": [{"name": k, "count": v} for k, v in sources.most_common()],
+        "top_cves": [{"name": k, "count": v} for k, v in cves.most_common(8)],
+        "history": history[-30:],
+    }
 
 
 def _options_from_payload(payload: dict[str, Any], outdir: Path) -> tuple[ScanOptions, Any]:
@@ -277,12 +431,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         route = urlparse(self.path).path.rstrip("/") or "/"
         try:
-            if route == "/":
+            if route == "/" or route == "/app":
+                self._app_index()
+            elif route == "/classic":
                 self._file(STATIC_DIR / "dashboard.html", "text/html; charset=utf-8")
+            elif route.startswith("/app/"):
+                self._app_asset(route[len("/app/"):])
             elif route in STATIC_FILES:
                 self._file(STATIC_DIR / route.lstrip("/"), STATIC_FILES[route])
             elif route == "/api/meta":
                 self._json(self._meta())
+            elif route == "/api/map":
+                self._json(self.registry.map_points())
+            elif route == "/api/overview":
+                self._json(self.registry.overview())
             elif route == "/api/vendors":
                 self._json(self._vendors())
             elif route == "/api/kb":
@@ -307,6 +469,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, 400)
         except Exception as exc:                       # never take the server down
             self._json({"error": f"{type(exc).__name__}: {exc}"}, 500)
+
+    def _app_index(self) -> None:
+        """The React dashboard, or the classic page if the bundle was never built."""
+        index = APP_DIR / "index.html"
+        if index.is_file():
+            self._file(index, "text/html; charset=utf-8")
+        else:
+            self._file(STATIC_DIR / "dashboard.html", "text/html; charset=utf-8")
+
+    def _app_asset(self, rel: str) -> None:
+        """A file of the built bundle. Paths are resolved and must stay inside APP_DIR."""
+        target = (APP_DIR / unquote(rel)).resolve()
+        root = APP_DIR.resolve()
+        if root not in target.parents or not target.is_file():
+            self._json({"error": "not found"}, 404)
+            return
+        ctype = {
+            ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".woff2": "font/woff2",
+            ".svg": "image/svg+xml",
+        }.get(target.suffix)
+        self._file(target, ctype)
 
     def _scan_route(self, route: str) -> None:
         rest = route[len("/api/scans/"):]
