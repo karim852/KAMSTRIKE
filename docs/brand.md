@@ -26,7 +26,9 @@ wall, and a white panel at 2am is a liability — so there is no light variant t
 sync. Severity hues are the only saturated colours in the UI, which keeps a critical finding
 impossible to miss.
 
-Tokens live in `kamstrike/web/static/brand.css` and are the single source of truth.
+Tokens live in `kamstrike/web/static/brand.css` and are the single source of truth. The React
+dashboard copies them into `frontend/src/index.css` and maps them to Tailwind and shadcn/ui
+names; change both together.
 
 ### Surfaces
 
@@ -74,8 +76,9 @@ means a severity.
 
 ## Type stack
 
-System fonts only — nothing is fetched from a CDN, because the dashboard has to work on an
-isolated assessment network.
+Inter and JetBrains Mono, bundled into the dashboard build from `@fontsource` packages, so
+nothing is fetched from a CDN and the dashboard still works on an isolated assessment network.
+System fonts are the fallback (and what the classic dashboard and HTML report use).
 
 ```
 --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif

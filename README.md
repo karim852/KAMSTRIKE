@@ -155,9 +155,23 @@ python3 kamstrike.py --web                         # http://127.0.0.1:8787
 python3 kamstrike.py --web --results ~/jobs/acme   # watch any results directory
 ```
 
-Stdlib only — no build step, no npm, no CDN, no outbound request. It runs on a laptop with no
-internet in a plant room. The token printed at startup is needed to launch scans from the UI;
-it protects the machine running the dashboard.
+The server is stdlib only and the React interface ships prebuilt inside the package: no build
+step, no npm, no CDN, no outbound request when you run it. It works on a laptop with no internet
+in a plant room. The token printed at startup is needed to launch scans from the UI; it protects
+the machine running the dashboard.
+
+| Page | What it shows |
+| --- | --- |
+| Overview | What KamStrike covers, plus results summed across every scan: findings by severity and by engine, identification and evidence rates, speed, vendors found, scan history |
+| Scans | One run's devices, findings with proof badges, run record and report downloads; a stage stepper while a scan runs |
+| World map | Geolocated devices from your scans (needs `--geoip`), coloured by worst finding |
+| Live & shots | Media wall and login-page screenshots |
+| Exploits / Vendors | The knowledge base and per-vendor coverage |
+
+The previous single-file dashboard is still served at `/classic`. To change the interface, see
+[`frontend/README.md`](frontend/README.md).
+
+<p align="center"><img src="docs/img/v2/overview.png" alt="Overview dashboard (demo data)" width="100%"></p>
 
 ### Live camera wall
 
